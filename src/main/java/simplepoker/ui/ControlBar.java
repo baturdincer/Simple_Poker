@@ -7,6 +7,7 @@ import java.awt.Graphics;
 import java.awt.Graphics2D;
 import javax.swing.JComponent;
 import javax.swing.JPanel;
+import javax.swing.SwingUtilities;
 import simplepoker.engine.LegalActions;
 import simplepoker.engine.Player;
 
@@ -21,6 +22,7 @@ public final class ControlBar extends JPanel {
     final PixelButton checkCall = new PixelButton("CHECK", PixelButton.Style.SECONDARY);
     final PixelButton betRaise = new PixelButton("BET", PixelButton.Style.PRIMARY);
     final PixelButton allIn = new PixelButton("ALL-IN", PixelButton.Style.DANGER);
+    final PixelButton newHand = new PixelButton("NEW HAND", PixelButton.Style.PRIMARY);
     final PixelButton minus = new PixelButton("-", PixelButton.Style.SECONDARY);
     final PixelButton plus = new PixelButton("+", PixelButton.Style.SECONDARY);
     final PixelButton min = new PixelButton("MIN", PixelButton.Style.SECONDARY);
@@ -30,6 +32,7 @@ public final class ControlBar extends JPanel {
     final PixelButton add500 = new PixelButton("+500", PixelButton.Style.PRIMARY);
     final PixelButton addCustom = new PixelButton("+ CUSTOM", PixelButton.Style.PRIMARY);
     private final AmountBox amountBox = new AmountBox();
+    private int promptedForHand = -1;
 
     public ControlBar(GameController controller) {
         super(null);
@@ -40,6 +43,7 @@ public final class ControlBar extends JPanel {
         place(checkCall, 186, 18, 250, 60);
         place(betRaise, 448, 18, 290, 60);
         place(allIn, 750, 18, 160, 60);
+        place(newHand, 940, 18, 436, 60);
 
         place(minus, 96, 88, 52, 52);
         place(amountBox, 156, 88, 132, 48);
@@ -59,6 +63,13 @@ public final class ControlBar extends JPanel {
         checkCall.addActionListener(e -> controller.checkOrCall());
         betRaise.addActionListener(e -> controller.betOrRaise());
         allIn.addActionListener(e -> controller.allIn());
+        newHand.addActionListener(e -> {
+            if (controller.humanNeedsTokens()) {
+                askForTokens();
+            } else {
+                controller.startHand();
+            }
+        });
         minus.addActionListener(e -> controller.stepAmount(-1));
         plus.addActionListener(e -> controller.stepAmount(1));
         min.addActionListener(e -> controller.setAmountToMin());
@@ -68,8 +79,26 @@ public final class ControlBar extends JPanel {
         add500.addActionListener(e -> controller.addTokens(500));
         addCustom.addActionListener(e -> TokenDialog.ask(this, "ADD TOKENS",
                 "Simulation chips - add as many as you like.").ifPresent(controller::addTokens));
+        controller.addListener(this::promptWhenBroke);
 
         refresh();
+    }
+
+    /** Opens the token screen once each time the human goes broke. */
+    private void promptWhenBroke() {
+        int hand = controller.table().handNumber();
+        if (controller.humanNeedsTokens() && promptedForHand != hand && isShowing()) {
+            promptedForHand = hand;
+            SwingUtilities.invokeLater(this::askForTokens);
+        }
+    }
+
+    void askForTokens() {
+        TokenDialog.ask(this, "OUT OF CHIPS", "Add simulation tokens to keep playing.", 100, 500, 1000)
+                .ifPresent(amount -> {
+                    controller.addTokens(amount);
+                    controller.startHand();
+                });
     }
 
     private void place(JComponent c, int x, int y, int w, int h) {
@@ -102,6 +131,11 @@ public final class ControlBar extends JPanel {
         }
 
         allIn.setEnabled(l.canWager() || l.canCall());
+
+        boolean broke = controller.humanNeedsTokens();
+        newHand.setEnabled(broke || controller.canDealNextHand());
+        newHand.setText(broke ? "ADD TOKENS TO PLAY" : controller.table().handNumber() == 0 ? "DEAL" : "NEW HAND");
+        newHand.setHighlighted(broke || controller.table().outcome() != null && controller.canDealNextHand());
         boolean sizing = l.canWager();
         for (PixelButton b : new PixelButton[] {minus, plus, min, halfPot, fullPot}) {
             b.setEnabled(sizing);

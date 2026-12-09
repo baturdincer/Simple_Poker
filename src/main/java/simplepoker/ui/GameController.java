@@ -64,12 +64,33 @@ public final class GameController {
 
     // ---- hand flow ----
 
+    /**
+     * Starts the next hand ("New Hand" / "Play Again"): a fresh shuffled deck, same balances.
+     * The computer re-buys automatically when it is broke; a broke human must add tokens first.
+     */
     public void startHand() {
+        if (table.stage().isBetting()) {
+            return;
+        }
+        if (ai.chips() == 0) {
+            table.addTokens(ai, PokerTable.STARTING_CHIPS);
+        }
         if (!table.canStartHand()) {
+            fire();
             return;
         }
         table.startHand();
         afterChange();
+    }
+
+    /** True between hands when the next hand can be dealt. */
+    public boolean canDealNextHand() {
+        return !table.stage().isBetting() && human.chips() > 0;
+    }
+
+    /** True when the human has no chips left and must add tokens before the next hand. */
+    public boolean humanNeedsTokens() {
+        return !table.stage().isBetting() && human.chips() == 0;
     }
 
     // ---- human actions ----

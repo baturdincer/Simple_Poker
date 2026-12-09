@@ -28,6 +28,7 @@ public final class UiSnapshots {
                 stackedHand(dir, "Qc Kh Qd 5d 2s Ks 5c 9h", "6-two-pair.png");
                 stackedHand(dir, "2h 2c 3s 3d 9c Ah Kd Qc", "7-split-pot.png");
                 stackedHand(dir, "Jc 7s Jd 7h 2s 7d Ac 7c", "8-four-of-a-kind.png");
+                brokeHand(dir);
             } catch (IOException e) {
                 throw new RuntimeException(e);
             }
@@ -90,6 +91,25 @@ public final class UiSnapshots {
             }
         }
         save(render(frame), dir, name);
+        frame.dispose();
+    }
+
+    /** The human loses the last chips: "add tokens" state plus the token dialog. */
+    private static void brokeHand(File dir) throws IOException {
+        ManualScheduler s = new ManualScheduler();
+        GameController c = GameControllerTest.controller(1, s, 10, 1000);
+        c.table().setDeckFactory(() -> Deck.stacked(Cards.cards("As 7c Ad 2d 3h Ah Kc 9s")));
+        PokerFrame frame = new PokerFrame(c);
+        c.startHand();
+        save(render(frame), dir, "9-out-of-chips.png");
+        TokenDialog d = new TokenDialog(frame, "OUT OF CHIPS", "Add simulation tokens to keep playing.", new int[] {100, 500, 1000});
+        Container content = d.getContentPane();
+        BufferedImage img = new BufferedImage(content.getWidth(), content.getHeight(), BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = img.createGraphics();
+        content.paint(g);
+        g.dispose();
+        save(img, dir, "10-token-dialog.png");
+        d.dispose();
         frame.dispose();
     }
 

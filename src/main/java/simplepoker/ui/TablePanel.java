@@ -146,10 +146,25 @@ public final class TablePanel extends JComponent {
         drawBoard(g, table, focus);
         drawPot(g, table);
         drawLog(g, table);
-        if (isShowdown(table)) {
-            String hint = inspectedSeat() >= 0 ? "Click again to show the winning hand" : "Click a player's cards to inspect that hand";
-            PixelArt.centeredShadowText(g, hint, WIDTH / 2, 614, Theme.font(18), new Color(255, 255, 255, 170), Theme.SHADOW, 1);
+        drawHint(g, table);
+    }
+
+    private void drawHint(Graphics2D g, PokerTable table) {
+        if (table.stage() != Stage.HAND_OVER) {
+            return;
         }
+        String hint;
+        Color color = new Color(255, 255, 255, 170);
+        if (controller.humanNeedsTokens()) {
+            hint = "Out of chips!  Add tokens to keep playing";
+            color = Theme.GOLD;
+        } else if (isShowdown(table)) {
+            hint = (inspectedSeat() >= 0 ? "Click again to show the winning hand" : "Click a player's cards to inspect that hand")
+                    + "   -   NEW HAND to play again";
+        } else {
+            hint = "Press NEW HAND to play again";
+        }
+        PixelArt.centeredShadowText(g, hint, WIDTH / 2, 614, Theme.font(18), color, Theme.SHADOW, 1);
     }
 
     // ---- headline ----
