@@ -7,7 +7,9 @@ import java.io.File;
 import java.io.IOException;
 import javax.imageio.ImageIO;
 import javax.swing.SwingUtilities;
+import simplepoker.Cards;
 import simplepoker.engine.Stage;
+import simplepoker.model.Deck;
 
 /**
  * Plays scripted hands and saves screenshots of the window content (needs a display, not
@@ -23,6 +25,9 @@ public final class UiSnapshots {
         SwingUtilities.invokeAndWait(() -> {
             try {
                 showdownHand(dir);
+                stackedHand(dir, "Qc Kh Qd 5d 2s Ks 5c 9h", "6-two-pair.png");
+                stackedHand(dir, "2h 2c 3s 3d 9c Ah Kd Qc", "7-split-pot.png");
+                stackedHand(dir, "Jc 7s Jd 7h 2s 7d Ac 7c", "8-four-of-a-kind.png");
             } catch (IOException e) {
                 throw new RuntimeException(e);
             }
@@ -58,6 +63,9 @@ public final class UiSnapshots {
                 save(thinking, dir, "2-ai-thinking.png");
                 save(flop, dir, "3-flop.png");
                 save(render(frame), dir, "4-showdown.png");
+                int loser = c.table().outcome().isWinner(c.table().players().get(0)) ? 1 : 0;
+                frame.tablePanel().inspect(loser);
+                save(render(frame), dir, "5-inspect-other-hand.png");
                 frame.dispose();
                 System.out.println("seed " + seed);
                 return;
@@ -65,6 +73,24 @@ public final class UiSnapshots {
             frame.dispose();
         }
         throw new IllegalStateException("no showdown seed found");
+    }
+
+    /** Plays a hand from a stacked deck (seat 1, seat 0, seat 1, seat 0, burn, flop), calling down. */
+    private static void stackedHand(File dir, String deck, String name) throws IOException {
+        ManualScheduler s = new ManualScheduler();
+        GameController c = GameControllerTest.controller(1, s);
+        c.table().setDeckFactory(() -> Deck.stacked(Cards.cards(deck)));
+        PokerFrame frame = new PokerFrame(c);
+        c.startHand();
+        while (c.table().stage().isBetting()) {
+            if (c.isHumanTurn()) {
+                c.checkOrCall();
+            } else {
+                s.runAll();
+            }
+        }
+        save(render(frame), dir, name);
+        frame.dispose();
     }
 
     static BufferedImage render(PokerFrame frame) {

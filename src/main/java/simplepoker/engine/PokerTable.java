@@ -51,7 +51,7 @@ public final class PokerTable {
     }
 
     /** Replaces the shuffled deck, e.g. with {@link Deck#stacked} in tests. */
-    void setDeckFactory(Supplier<Deck> deckFactory) {
+    public void setDeckFactory(Supplier<Deck> deckFactory) {
         this.deckFactory = deckFactory;
     }
 

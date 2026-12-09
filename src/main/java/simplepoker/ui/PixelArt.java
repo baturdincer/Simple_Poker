@@ -2,8 +2,9 @@ package simplepoker.ui;
 
 import java.awt.Color;
 import java.awt.Font;
-import java.awt.FontMetrics;
 import java.awt.Graphics2D;
+import java.util.ArrayList;
+import java.util.List;
 
 /** Small drawing helpers that keep everything on a hard-edged pixel grid. */
 public final class PixelArt {
@@ -73,16 +74,58 @@ public final class PixelArt {
 
     /** Text with a hard one-step drop shadow, like retro game titles. */
     public static void shadowText(Graphics2D g, String text, int x, int y, Font font, Color color, Color shadow, int offset) {
-        g.setFont(font);
         g.setColor(shadow);
-        g.drawString(text, x + offset, y + offset);
+        drawText(g, text, x + offset, y + offset, font);
         g.setColor(color);
-        g.drawString(text, x, y);
+        drawText(g, text, x, y, font);
     }
 
     /** Centres {@code text} horizontally on {@code cx}. */
     public static void centeredShadowText(Graphics2D g, String text, int cx, int y, Font font, Color color, Color shadow, int offset) {
-        FontMetrics fm = g.getFontMetrics(font);
-        shadowText(g, text, cx - fm.stringWidth(text) / 2, y, font, color, shadow, offset);
+        shadowText(g, text, cx - textWidth(g, text, font) / 2, y, font, color, shadow, offset);
+    }
+
+    /**
+     * Draws text in {@code font}, switching to a symbol-capable font only for the characters
+     * the font lacks (Ink Free has no ♠ ♥ ♦ ♣), so the rest keeps the Ink Free look.
+     */
+    public static void drawText(Graphics2D g, String text, int x, int y, Font font) {
+        int cx = x;
+        for (String[] run : runs(text, font)) {
+            Font f = run[1] == null ? font : fallback(font);
+            g.setFont(f);
+            g.drawString(run[0], cx, y);
+            cx += g.getFontMetrics(f).stringWidth(run[0]);
+        }
+        g.setFont(font);
+    }
+
+    public static int textWidth(Graphics2D g, String text, Font font) {
+        int w = 0;
+        for (String[] run : runs(text, font)) {
+            Font f = run[1] == null ? font : fallback(font);
+            w += g.getFontMetrics(f).stringWidth(run[0]);
+        }
+        return w;
+    }
+
+    /** Splits text into runs: {text, null} for the main font, {text, "x"} for the fallback. */
+    private static List<String[]> runs(String text, Font font) {
+        List<String[]> runs = new ArrayList<>();
+        int i = 0;
+        while (i < text.length()) {
+            boolean ok = font.canDisplay(text.codePointAt(i));
+            int j = i;
+            while (j < text.length() && font.canDisplay(text.codePointAt(j)) == ok) {
+                j += Character.charCount(text.codePointAt(j));
+            }
+            runs.add(new String[] {text.substring(i, j), ok ? null : "x"});
+            i = j;
+        }
+        return runs;
+    }
+
+    private static Font fallback(Font font) {
+        return new Font(Font.DIALOG, Font.BOLD, 1).deriveFont(font.getSize2D() * 0.85f);
     }
 }
