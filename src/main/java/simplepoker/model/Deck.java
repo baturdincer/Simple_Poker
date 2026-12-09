@@ -19,6 +19,17 @@ public final class Deck {
         shuffle();
     }
 
+    private Deck(List<Card> topCards) {
+        this.random = new Random(0);
+        cards.removeAll(topCards);
+        cards.addAll(0, topCards);
+    }
+
+    /** A deck that deals {@code topCards} first, in order, then the rest (for tests and replays). */
+    public static Deck stacked(List<Card> topCards) {
+        return new Deck(topCards);
+    }
+
     /** Puts every card back and shuffles (Fisher-Yates via {@link Collections#shuffle}). */
     public void shuffle() {
         Collections.shuffle(cards, random);

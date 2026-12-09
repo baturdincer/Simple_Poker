@@ -35,6 +35,42 @@ public final class PixelArt {
         notchedRect(g, x + px, y + px, w - 2 * px, h - 2 * px, px, body);
     }
 
+    /** A roughly round disc of {@code cells}×{@code cells} pixel blocks of size {@code px}. */
+    public static void disc(Graphics2D g, int x, int y, int cells, int px, Color color) {
+        g.setColor(color);
+        for (int r = 0; r < cells; r++) {
+            int inset;
+            if (r == 0 || r == cells - 1) {
+                inset = cells >= 8 ? 2 : 1;
+            } else if ((r == 1 || r == cells - 2) && cells >= 8) {
+                inset = 1;
+            } else {
+                inset = 0;
+            }
+            g.fillRect(x + inset * px, y + r * px, (cells - 2 * inset) * px, px);
+        }
+    }
+
+    /** A poker chip, 8×8 pixel blocks: dark rim, coloured body, white centre. */
+    public static void chip(Graphics2D g, int x, int y, int px, Color color) {
+        disc(g, x, y, 8, px, Theme.INK);
+        disc(g, x + px, y + px, 6, px, color);
+        g.setColor(Theme.PAPER);
+        g.fillRect(x + 3 * px, y + 3 * px, 2 * px, 2 * px);
+        g.fillRect(x + 3 * px, y + px, 2 * px, px / 2 + 1);
+        g.fillRect(x + 3 * px, y + 7 * px - (px / 2 + 1), 2 * px, px / 2 + 1);
+    }
+
+    /** A small stack of chips; taller for bigger amounts. Returns the stack height. */
+    public static int chipStack(Graphics2D g, int x, int bottomY, int px, int amount) {
+        int chips = Math.max(1, Math.min(5, 1 + amount / 100));
+        int step = px * 2;
+        for (int i = 0; i < chips; i++) {
+            chip(g, x, bottomY - 8 * px - i * step, px, i % 2 == 0 ? Theme.CARD_RED : Theme.GOLD_DARK);
+        }
+        return 8 * px + (chips - 1) * step;
+    }
+
     /** Text with a hard one-step drop shadow, like retro game titles. */
     public static void shadowText(Graphics2D g, String text, int x, int y, Font font, Color color, Color shadow, int offset) {
         g.setFont(font);
