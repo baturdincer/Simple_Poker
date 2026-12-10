@@ -15,6 +15,7 @@ public final class PokerFrame extends JFrame {
         super("Simple Poker");
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         setResizable(false);
+        setIconImages(AppIcon.images());
 
         tablePanel = new TablePanel(controller);
         controlBar = new ControlBar(controller);

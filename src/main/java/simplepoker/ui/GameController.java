@@ -23,13 +23,13 @@ import simplepoker.model.Card;
  *       cards flip over in turn, and at showdown the remaining hands are turned up before
  *       the result (and the winner's chips) is shown.</li>
  *   <li>Every turn has a {@value #TURN_LIMIT_MS} ms limit. Computer players decide after
- *       a random 0-7 s; if you run out of time you check, or fold when you cannot check.</li>
+ *       a random 0-10 s; if you run out of time you check, or fold when you cannot check.</li>
  * </ul>
  *
  * <p>Time comes from an injected clock and {@link Scheduler}, so tests run on virtual time.
  */
 public final class GameController {
-    public static final int TURN_LIMIT_MS = 7000;
+    public static final int TURN_LIMIT_MS = 10_000;
     public static final int DEAL_STEP_MS = 130;
     public static final int DEAL_FLY_MS = 260;
     public static final int FLIP_MS = 420;

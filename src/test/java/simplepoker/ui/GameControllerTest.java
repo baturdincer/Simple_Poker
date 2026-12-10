@@ -60,9 +60,9 @@ public final class GameControllerTest {
     public static void run() {
         Check.group("GameController: dealing animation and first turn");
         dealing();
-        Check.group("GameController: bots think 0-7 s");
+        Check.group("GameController: bots think 0-10 s");
         thinkTimes();
-        Check.group("GameController: your 7 s time limit");
+        Check.group("GameController: your 10 s time limit");
         humanTimeLimit();
         Check.group("GameController: street reveals and showdown");
         revealsAndShowdown();
@@ -119,8 +119,8 @@ public final class GameControllerTest {
             time.runUntil(() -> false);
         }
         Check.isTrue(turns > 50, "bot turns observed (" + turns + ")");
-        Check.isTrue(max <= GameController.TURN_LIMIT_MS, "no bot took longer than 7 s (max " + max + " ms)");
-        Check.isTrue(min < 1500 && max > 5500, "think times spread over 0-7 s (" + min + ".." + max + " ms)");
+        Check.isTrue(max <= GameController.TURN_LIMIT_MS, "no bot took longer than 10 s (max " + max + " ms)");
+        Check.isTrue(min < 1500 && max > 8000, "think times spread over 0-10 s (" + min + ".." + max + " ms)");
     }
 
     private static void humanTimeLimit() {
@@ -130,13 +130,13 @@ public final class GameControllerTest {
         time.runUntil(c::isHumanTurn);
         Check.isTrue(c.isHumanTurn(), "your turn came");
         Check.equal(1.0, c.turnFraction(), "timer bar full");
-        time.advance(3500);
-        Check.isTrue(Math.abs(c.turnFraction() - 0.5) < 1e-9, "half the time left after 3.5 s");
-        Check.equal(3500L, c.turnRemainingMs(), "remaining ms");
-        time.advance(3499);
-        Check.isTrue(c.isHumanTurn(), "still your turn at 6.999 s");
+        time.advance(5000);
+        Check.isTrue(Math.abs(c.turnFraction() - 0.5) < 1e-9, "half the time left after 5 s");
+        Check.equal(5000L, c.turnRemainingMs(), "remaining ms");
+        time.advance(4999);
+        Check.isTrue(c.isHumanTurn(), "still your turn at 9.999 s");
         time.advance(1);
-        Check.isTrue(!c.isHumanTurn(), "time is up at 7 s");
+        Check.isTrue(!c.isHumanTurn(), "time is up at 10 s");
         Check.equal("TIME'S UP!", c.flash(), "flash message");
         String last = c.human().lastAction();
         Check.isTrue(last.equals("FOLD") || last.equals("CHECK"), "auto check or fold (" + last + ")");

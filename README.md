@@ -1,4 +1,4 @@
-# Simple Poker
+# <img src="docs/icon.png" alt="" width="40"> Simple Poker
 
 SimplePoker 1.0'ın pixel-art görünümünü koruyan Texas Hold'em oyunu. Sen ve 3 bot aynı masada oynarsınız.
 Kartlar pixel-art animasyonlarla dağıtılır ve açılır. Her hamlenin üstte animasyonlu bir zaman barı vardır.
@@ -39,12 +39,12 @@ Java 21 ve Swing kullanır, harici bağımlılığı yoktur.
   - Bazen güçlü eli check ile saklarlar (slowplay).
   - Bazen şüpheyle call verirler (hero call).
   - Büyük bahislere karşı daha güçlü el ararlar.
-- **Düşünme süresi:** Her bot hamlesini 0 ile 7 saniye arasında rastgele bir sürede yapar.
+- **Düşünme süresi:** Her bot hamlesini 0 ile 10 saniye arasında rastgele bir sürede yapar.
 - **Fişler:** Bir bot batarsa sonraki elde kendiliğinden 1000 fiş alır.
 
 ### Zaman sınırı
 
-- Her hamle için 7 saniye vardır.
+- Her hamle için 10 saniye vardır.
 - Masanın üstündeki pixel zaman barı kimin sırası olduğunu gösterir ve segment segment azalır.
   - Renk sarıdan turuncuya ve kırmızıya döner. Son 2 saniyede bar yanıp söner, yanında pixel kum saati durur.
 - Süre biterse **TIME'S UP!** yazar. Check mümkünse otomatik check yapılır, değilse fold yapılır.
@@ -130,7 +130,7 @@ src/test/java                 bağımlılıksız test koşucusu (AllTests)
 - **Aşamalı motor:** Bahis turu kapanınca motor bir sonraki kartları kendisi açmaz, `dealNext()` çağrısını bekler.
   - Böylece controller önce animasyonları oynatır, sonra masayı ilerletir.
 - **Zaman:** `GameController` saat ve zamanlayıcıyı dışarıdan alır.
-  - Oyunda Swing zamanlayıcısı kullanılır. Testlerde sanal saat kullanılır, böylece 7 saniyelik süreler anında test edilir.
+  - Oyunda Swing zamanlayıcısı kullanılır. Testlerde sanal saat kullanılır, böylece 10 saniyelik süreler anında test edilir.
   - Pencere animasyonlar için saniyede ~30 kez yeniden çizilir.
 - **Görünüm:** Renkler (`#3ED264` masa, sarı başlıklar, `#313131` / `#F65252` kart mürekkebi) ve Ink Free yazı tipi 1.0'dan alınmıştır.
   - Kartlar en yakın komşu ölçeklemeyle büyütülüp önbelleğe alınır: senin kartların 2 kat, botlarınki 1 kat.
@@ -143,8 +143,8 @@ src/test/java                 bağımlılıksız test koşucusu (AllTests)
   - Hold'em kuralları: pozisyonlar, dağıtım sırası, 4 sokak, min raise, kısa all-in, yan potlar, tek fişli bölünmüş pot, heads-up.
   - Fiş korunumu kontrolüyle 1.500 el, 4 botlu simülasyon.
   - Controller üzerinden:
-    - Botların 0-7 saniyelik düşünme süreleri.
-    - 7 saniyede otomatik check/fold.
+    - Botların 0-10 saniyelik düşünme süreleri.
+    - 10 saniyede otomatik check/fold.
     - Açılma sırası, gecikmeli sonuç.
     - Yeni el döngüsü ve 150 el.
 

@@ -126,7 +126,7 @@ public final class UiSnapshots {
         PokerFrame f = new PokerFrame(c);
         c.startHand();
         t.runUntil(c::isHumanTurn);
-        t.advance(6200);
+        t.advance(9200);
         save(f, dir, "09-time-running-out.png");
         t.advance(1000);
         save(f, dir, "10-times-up.png");
