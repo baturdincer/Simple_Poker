@@ -3,11 +3,13 @@ package simplepoker.ui;
 import java.awt.BorderLayout;
 import javax.swing.JFrame;
 import javax.swing.JPanel;
+import javax.swing.Timer;
 
-/** Main window: the table on top, the action bar below. */
+/** Main window: the table on top, the action bar below. Repaints ~30 times a second for the animations. */
 public final class PokerFrame extends JFrame {
     private final TablePanel tablePanel;
     private final ControlBar controlBar;
+    private final Timer animation;
 
     public PokerFrame(GameController controller) {
         super("Simple Poker");
@@ -27,6 +29,14 @@ public final class PokerFrame extends JFrame {
             tablePanel.repaint();
             controlBar.refresh();
         });
+        animation = new Timer(33, e -> tablePanel.repaint());
+        animation.start();
+    }
+
+    @Override
+    public void dispose() {
+        animation.stop();
+        super.dispose();
     }
 
     public TablePanel tablePanel() {

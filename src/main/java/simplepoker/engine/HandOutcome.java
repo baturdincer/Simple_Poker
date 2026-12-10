@@ -1,5 +1,6 @@
 package simplepoker.engine;
 
+import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -11,65 +12,95 @@ import simplepoker.model.Card;
 /**
  * How a hand ended.
  *
- * @param winners players who won (two on a split pot)
- * @param hands   evaluated hands at showdown; empty when the hand ended with a fold
- * @param pot     total pot that was awarded
- * @param payouts chips each winner received
- * @param folder  the player who folded, or {@code null} at showdown
+ * @param winners     players who won chips, biggest payout first
+ * @param hands       best hands of the players at showdown; empty when everyone else folded
+ * @param pot         total chips awarded
+ * @param payouts     chips each winner received
+ * @param uncontested true when everyone else folded and the pot went to the last player
+ * @param pots        the main pot and any side pots, in order
  */
 public record HandOutcome(List<Player> winners, Map<Player, HandResult> hands, int pot,
-                          Map<Player, Integer> payouts, Player folder) {
+                          Map<Player, Integer> payouts, boolean uncontested, List<Pot> pots) {
+
+    /** One pot: its size, who could win it and who did. */
+    public record Pot(int amount, List<Player> eligible, List<Player> winners) {
+        public Pot {
+            eligible = List.copyOf(eligible);
+            winners = List.copyOf(winners);
+        }
+    }
 
     public HandOutcome {
         winners = List.copyOf(winners);
         hands = Map.copyOf(hands);
         payouts = Map.copyOf(payouts);
+        pots = List.copyOf(pots);
     }
 
+    /** True when the pot was won without a showdown. */
     public boolean byFold() {
-        return folder != null;
+        return uncontested;
     }
 
+    /** True when two or more players share the best hand. */
     public boolean isSplit() {
-        return winners.size() > 1;
+        return !uncontested && topPlayers().size() > 1;
     }
 
     public boolean isWinner(Player player) {
-        return winners.contains(player);
+        return payouts.containsKey(player);
+    }
+
+    public int payout(Player player) {
+        return payouts.getOrDefault(player, 0);
     }
 
     public HandResult handOf(Player player) {
         return hands.get(player);
     }
 
-    /** The winning hand at showdown (on a split both hands are equal), or {@code null}. */
+    /** The best hand at showdown, or {@code null} when nobody had to show. */
     public HandResult winningHand() {
-        return byFold() ? null : hands.get(winners.get(0));
+        return hands.values().stream().max(Comparator.naturalOrder()).orElse(null);
+    }
+
+    /** Players holding the best hand at showdown. */
+    public List<Player> topPlayers() {
+        HandResult best = winningHand();
+        return best == null ? List.of() : hands.entrySet().stream()
+                .filter(e -> e.getValue().score() == best.score())
+                .map(Map.Entry::getKey)
+                .toList();
     }
 
     /**
-     * The kicker that decided the showdown for {@code player}'s hand against the other hand,
-     * e.g. the king in A-A-K vs A-A-Q. Empty after a fold, on a split, or when the
-     * combination itself decided.
+     * The kicker that decided {@code player}'s showdown: for the best hand it is compared
+     * with the next best hand, for any other hand with the best one. Empty when the
+     * combination itself decided, on a split, or without a showdown.
      */
     public Optional<Card> kickerOf(Player player) {
         HandResult mine = hands.get(player);
-        if (mine == null) {
+        HandResult best = winningHand();
+        if (mine == null || best == null) {
             return Optional.empty();
         }
-        return hands.entrySet().stream()
-                .filter(e -> e.getKey() != player)
-                .findFirst()
-                .flatMap(e -> mine.kickerAgainst(e.getValue()));
+        HandResult other;
+        if (mine.score() == best.score()) {
+            other = hands.values().stream()
+                    .filter(h -> h.score() < best.score())
+                    .max(Comparator.naturalOrder())
+                    .orElse(null);
+        } else {
+            other = best;
+        }
+        return other == null ? Optional.empty() : mine.kickerAgainst(other);
     }
 
-    /** Cards that form the winning combination(s); empty when the hand ended with a fold. */
+    /** Cards of the best hand(s); empty without a showdown. */
     public Set<Card> winningCards() {
         Set<Card> cards = new LinkedHashSet<>();
-        if (!byFold()) {
-            for (Player w : winners) {
-                cards.addAll(hands.get(w).combination());
-            }
+        for (Player p : topPlayers()) {
+            cards.addAll(hands.get(p).combination());
         }
         return cards;
     }

@@ -3,6 +3,7 @@ package simplepoker.engine;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
@@ -13,41 +14,53 @@ import simplepoker.model.Card;
 import simplepoker.model.Deck;
 
 /**
- * Heads-up no-limit table for the SimplePoker variant: each player gets two hole cards,
- * three board cards are dealt after the first betting round, and the best five cards
- * (two hole + three board) win.
+ * A no-limit Texas Hold'em table for two to nine players.
  *
- * <p>Flow per hand: blinds → pre-flop betting (button/small blind acts first) → flop →
- * flop betting (big blind acts first) → showdown. Uncalled chips are returned, a split pot
- * gives the odd chip to the player out of position, and tokens bought during a hand are
- * added once it ends. Chips are conserved: nothing is created except through
- * {@link #addTokens}.
+ * <p>Flow per hand: the button moves, two hole cards each, blinds 10/20 (heads-up the
+ * button posts the small blind) → pre-flop → flop (3) → turn (1) → river (1) → showdown.
+ * Pre-flop the player after the big blind acts first, afterwards the first player after
+ * the button. Full raises reopen the betting; a short all-in raise does not. Uncalled
+ * chips go back, all-ins create side pots, and odd chips of a split go to the first
+ * winner after the button.
+ *
+ * <p>The table stops after every betting round ({@link #isAwaitingDeal()}) until
+ * {@link #dealNext()} is called, so the user interface can animate each street. Chips are
+ * conserved: nothing is created except through {@link #addTokens}.
  */
 public final class PokerTable {
     public static final int SMALL_BLIND = 10;
     public static final int BIG_BLIND = 20;
     public static final int STARTING_CHIPS = 1000;
-    private static final int LOG_SIZE = 50;
+    private static final int LOG_SIZE = 60;
 
     private final Player[] seats;
     private final Random random;
-    private final List<Card> board = new ArrayList<>(3);
+    private final List<Card> board = new ArrayList<>(5);
+    private final List<Card> dealOrder = new ArrayList<>();
     private final List<String> log = new ArrayList<>();
 
     private Supplier<Deck> deckFactory;
     private Deck deck;
     private Stage stage = Stage.WAITING;
-    private int button = 1; // flips to seat 0 on the first hand
+    private int button = -1;
     private int toAct = -1;
+    private boolean awaitingDeal;
     private int currentBet;
     private int minRaise;
     private int handNumber;
     private HandOutcome outcome;
 
-    public PokerTable(Player first, Player second, Random random) {
-        this.seats = new Player[] {first, second};
+    public PokerTable(List<Player> players, Random random) {
+        if (players.size() < 2 || players.size() > 9) {
+            throw new IllegalArgumentException("2 to 9 players, got " + players.size());
+        }
+        this.seats = players.toArray(new Player[0]);
         this.random = random;
         this.deckFactory = () -> new Deck(this.random);
+    }
+
+    public PokerTable(Player first, Player second, Random random) {
+        this(List.of(first, second), random);
     }
 
     /** Replaces the shuffled deck, e.g. with {@link Deck#stacked} in tests. */
@@ -65,21 +78,36 @@ public final class PokerTable {
         return List.of(seats);
     }
 
-    public Player opponentOf(Player player) {
-        return seats[0] == player ? seats[1] : seats[0];
+    public int seatOf(Player player) {
+        for (int i = 0; i < seats.length; i++) {
+            if (seats[i] == player) {
+                return i;
+            }
+        }
+        return -1;
     }
 
-    /** The player whose turn it is, or {@code null} outside a betting round. */
+    /** The player whose turn it is, or {@code null} between betting rounds. */
     public Player toAct() {
         return toAct < 0 ? null : seats[toAct];
     }
 
+    /** True after a betting round closed: {@link #dealNext()} deals the next street or goes to showdown. */
+    public boolean isAwaitingDeal() {
+        return awaitingDeal;
+    }
+
     public Player buttonPlayer() {
-        return stage == Stage.WAITING ? null : seats[button];
+        return button < 0 ? null : seats[button];
     }
 
     public List<Card> board() {
         return Collections.unmodifiableList(board);
+    }
+
+    /** Hole cards of this hand in the order they were dealt. */
+    public List<Card> dealOrder() {
+        return Collections.unmodifiableList(dealOrder);
     }
 
     public int currentBet() {
@@ -90,17 +118,38 @@ public final class PokerTable {
         return handNumber;
     }
 
-    /** Everything in the middle, including bets of the current round. */
+    /** Everything in the middle, including bets of the current round (0 between hands). */
     public int pot() {
-        if (stage == Stage.HAND_OVER || stage == Stage.WAITING) {
+        if (!stage.isBetting()) {
             return 0;
         }
-        return seats[0].totalCommitted() + seats[1].totalCommitted();
+        int pot = 0;
+        for (Player p : seats) {
+            pot += p.totalCommitted();
+        }
+        return pot;
     }
 
     /** The pot without the bets still in front of the players this round. */
     public int collectedPot() {
-        return pot() - (stage.isBetting() ? seats[0].streetBet() + seats[1].streetBet() : 0);
+        int pot = pot();
+        if (stage.isBetting()) {
+            for (Player p : seats) {
+                pot -= p.streetBet();
+            }
+        }
+        return pot;
+    }
+
+    /** Players still holding cards in this hand. */
+    public List<Player> playersInHand() {
+        List<Player> result = new ArrayList<>();
+        for (Player p : seats) {
+            if (p.isInHand()) {
+                result.add(p);
+            }
+        }
+        return result;
     }
 
     public HandOutcome outcome() {
@@ -112,7 +161,14 @@ public final class PokerTable {
     }
 
     public boolean canStartHand() {
-        return !stage.isBetting() && seats[0].chips() > 0 && seats[1].chips() > 0;
+        if (stage.isBetting()) {
+            return false;
+        }
+        int withChips = 0;
+        for (Player p : seats) {
+            withChips += p.chips() > 0 ? 1 : 0;
+        }
+        return withChips >= 2;
     }
 
     public LegalActions legalActions() {
@@ -120,47 +176,61 @@ public final class PokerTable {
             return LegalActions.NONE;
         }
         Player p = seats[toAct];
-        Player opp = seats[1 - toAct];
         int toCall = currentBet - p.streetBet();
         int maxTo = p.streetBet() + p.chips();
-        boolean opponentCanRespond = opp.isInHand() && !opp.isAllIn();
+        boolean othersCanRespond = othersCanAct(toAct);
+        // a player who already acted may not re-raise after a short all-in raise
+        boolean open = !p.hasActed();
 
         if (toCall <= 0) {
-            boolean canBet = currentBet == 0 && p.chips() > 0 && opponentCanRespond;
-            boolean canRaise = currentBet > 0 && p.chips() > 0 && opponentCanRespond;
+            boolean canBet = currentBet == 0 && p.chips() > 0 && othersCanRespond;
+            boolean canRaise = currentBet > 0 && p.chips() > 0 && othersCanRespond && open;
             int minTo = canBet ? Math.min(BIG_BLIND, maxTo) : Math.min(currentBet + minRaise, maxTo);
             return new LegalActions(false, true, false, 0, canBet, canRaise, minTo, maxTo);
         }
         int callAmount = Math.min(toCall, p.chips());
-        boolean canRaise = p.chips() > toCall && opponentCanRespond;
+        boolean canRaise = p.chips() > toCall && othersCanRespond && open;
         int minTo = Math.min(currentBet + minRaise, maxTo);
         return new LegalActions(true, false, true, callAmount, false, canRaise, minTo, maxTo);
     }
 
     // ---- actions ----
 
-    /** Deals a new hand. Requires both players to have chips. */
+    /** Deals a new hand to every player with chips (at least two). */
     public void startHand() {
         if (!canStartHand()) {
             throw new IllegalStateException("Cannot start a hand now");
         }
         handNumber++;
-        button = 1 - button;
+        button = nextWithChips(button);
         board.clear();
+        dealOrder.clear();
         outcome = null;
+        awaitingDeal = false;
         for (Player p : seats) {
             p.startHand();
         }
         log("--- Hand #" + handNumber + " ---");
 
+        int players = 0;
+        for (Player p : seats) {
+            players += p.chips() > 0 ? 1 : 0;
+        }
         deck = deckFactory.get();
         for (int round = 0; round < 2; round++) {
-            seats[1 - button].receive(deck.deal());
-            seats[button].receive(deck.deal());
+            int seat = button;
+            for (int k = 0; k < players; k++) {
+                seat = nextWithChips(seat);
+                Card card = deck.deal();
+                seats[seat].receive(card);
+                dealOrder.add(card);
+            }
         }
 
-        Player sb = seats[button];
-        Player bb = seats[1 - button];
+        int sbSeat = players == 2 ? button : nextWithChips(button);
+        int bbSeat = nextWithChips(sbSeat);
+        Player sb = seats[sbSeat];
+        Player bb = seats[bbSeat];
         int sbPaid = sb.commit(SMALL_BLIND);
         int bbPaid = bb.commit(BIG_BLIND);
         sb.setLastAction("SB " + sbPaid);
@@ -171,9 +241,9 @@ public final class PokerTable {
         currentBet = Math.max(sbPaid, bbPaid);
         minRaise = BIG_BLIND;
         stage = Stage.PREFLOP;
-        toAct = firstToAct(button);
+        toAct = findToAct(players == 2 ? sbSeat : nextWithChips(bbSeat));
         if (toAct < 0) {
-            endStreet();
+            endRound();
         }
     }
 
@@ -194,8 +264,10 @@ public final class PokerTable {
                 p.fold();
                 p.setLastAction("FOLD");
                 log(p.name() + " folds");
-                finishByFold(seats[1 - toAct]);
-                return;
+                if (playersInHand().size() == 1) {
+                    finishUncontested();
+                    return;
+                }
             }
             case CHECK -> {
                 require(legal.canCheck(), "check");
@@ -205,9 +277,9 @@ public final class PokerTable {
             case CALL -> {
                 require(legal.canCall(), "call");
                 p.commit(legal.callAmount());
-                String allIn = p.chips() == 0 ? " (all-in)" : "";
-                p.setLastAction(p.chips() == 0 ? "ALL-IN " + legal.callAmount() : "CALL " + legal.callAmount());
-                log(p.name() + " calls " + legal.callAmount() + allIn);
+                boolean allIn = p.chips() == 0;
+                p.setLastAction(allIn ? "ALL-IN " + p.streetBet() : "CALL " + legal.callAmount());
+                log(p.name() + " calls " + legal.callAmount() + (allIn ? " (all-in)" : ""));
             }
             case BET, RAISE -> {
                 require(type == ActionType.BET ? legal.canBet() : legal.canRaise(), type.name().toLowerCase());
@@ -217,10 +289,15 @@ public final class PokerTable {
                 p.commit(amount - p.streetBet());
                 int raiseSize = amount - currentBet;
                 if (raiseSize >= minRaise) {
+                    // a full raise: everybody else may act (and raise) again
                     minRaise = raiseSize;
+                    for (Player other : seats) {
+                        if (other != p) {
+                            other.setActed(false);
+                        }
+                    }
                 }
                 currentBet = Math.max(currentBet, amount);
-                seats[1 - toAct].setActed(false);
                 boolean allIn = p.chips() == 0;
                 String verb = type == ActionType.BET ? "BET " : "RAISE ";
                 p.setLastAction(allIn ? "ALL-IN " + amount : verb + amount);
@@ -230,12 +307,41 @@ public final class PokerTable {
         }
         p.setActed(true);
 
-        int next = nextToAct(toAct);
+        int next = findToAct(toAct + 1);
         if (next < 0) {
-            endStreet();
+            endRound();
         } else {
             toAct = next;
         }
+    }
+
+    /** Deals the next street after a closed betting round, or settles the showdown after the river. */
+    public void dealNext() {
+        if (!awaitingDeal) {
+            throw new IllegalStateException("Betting round still open");
+        }
+        if (stage == Stage.RIVER) {
+            showdown();
+            return;
+        }
+        deck.deal(); // burn
+        int cards = stage == Stage.PREFLOP ? 3 : 1;
+        for (int i = 0; i < cards; i++) {
+            board.add(deck.deal());
+        }
+        stage = Stage.values()[stage.ordinal() + 1];
+        if (stage == Stage.FLOP) {
+            log("Flop: " + board.stream().map(Card::shortName).collect(Collectors.joining(" ")));
+        } else {
+            log(stage.displayName() + ": " + board.get(board.size() - 1).shortName());
+        }
+        for (Player p : seats) {
+            if (p.isInHand() && !p.isAllIn()) {
+                p.setLastAction("");
+            }
+        }
+        toAct = findToAct(button + 1);
+        awaitingDeal = toAct < 0;
     }
 
     /**
@@ -255,7 +361,31 @@ public final class PokerTable {
         }
     }
 
+    /** Adds a line to the table log (e.g. "time is up"). */
+    public void note(String line) {
+        log(line);
+    }
+
     // ---- internals ----
+
+    private int nextWithChips(int seat) {
+        for (int k = 1; k <= seats.length; k++) {
+            int s = Math.floorMod(seat + k, seats.length);
+            if (seats[s].chips() > 0) {
+                return s;
+            }
+        }
+        throw new IllegalStateException("Nobody has chips");
+    }
+
+    private boolean othersCanAct(int seat) {
+        for (int i = 0; i < seats.length; i++) {
+            if (i != seat && seats[i].isInHand() && !seats[i].isAllIn()) {
+                return true;
+            }
+        }
+        return false;
+    }
 
     private boolean needsToAct(int seat) {
         Player p = seats[seat];
@@ -265,97 +395,182 @@ public final class PokerTable {
         if (p.streetBet() < currentBet) {
             return true;
         }
-        Player opp = seats[1 - seat];
-        return !p.hasActed() && opp.isInHand() && !opp.isAllIn();
+        return !p.hasActed() && othersCanAct(seat);
     }
 
-    private int firstToAct(int seat) {
-        if (needsToAct(seat)) {
-            return seat;
+    /** First seat from {@code from} (inclusive, clockwise) that has to act, or -1. */
+    private int findToAct(int from) {
+        for (int k = 0; k < seats.length; k++) {
+            int s = Math.floorMod(from + k, seats.length);
+            if (needsToAct(s)) {
+                return s;
+            }
         }
-        return needsToAct(1 - seat) ? 1 - seat : -1;
+        return -1;
     }
 
-    private int nextToAct(int justActed) {
-        return firstToAct(1 - justActed);
-    }
-
-    private void endStreet() {
+    private void endRound() {
+        toAct = -1;
         returnUncalledBet();
-        if (stage == Stage.PREFLOP) {
-            deck.deal(); // burn
-            for (int i = 0; i < 3; i++) {
-                board.add(deck.deal());
-            }
-            log("Flop: " + board.stream().map(Card::shortName).collect(Collectors.joining(" ")));
-            stage = Stage.FLOP;
-            for (Player p : seats) {
-                p.newStreet();
-            }
-            currentBet = 0;
-            minRaise = BIG_BLIND;
-            toAct = firstToAct(1 - button);
-            if (toAct < 0) {
-                showdown();
-            }
-        } else {
-            showdown();
+        for (Player p : seats) {
+            p.newStreet();
         }
+        currentBet = 0;
+        minRaise = BIG_BLIND;
+        awaitingDeal = true;
     }
 
+    /** Gives back the part of the biggest bet that nobody matched. */
     private void returnUncalledBet() {
-        int diff = seats[0].streetBet() - seats[1].streetBet();
-        if (diff != 0) {
-            Player over = diff > 0 ? seats[0] : seats[1];
-            over.refund(Math.abs(diff));
-            log("Uncalled " + Math.abs(diff) + " returned to " + over.name());
+        Player top = null;
+        int max = 0;
+        int second = 0;
+        for (Player p : seats) {
+            int b = p.streetBet();
+            if (b > max) {
+                second = max;
+                max = b;
+                top = p;
+            } else if (b > second) {
+                second = b;
+            }
+        }
+        if (top != null && max > second) {
+            top.refund(max - second);
+            log("Uncalled " + (max - second) + " returned to " + top.name());
         }
     }
 
     private void showdown() {
         toAct = -1;
-        int pot = seats[0].totalCommitted() + seats[1].totalCommitted();
-        Map<Player, HandResult> hands = new HashMap<>();
+        awaitingDeal = false;
+        Map<Player, HandResult> hands = new LinkedHashMap<>();
         for (Player p : seats) {
-            hands.put(p, Showdown.handOf(p.holeCards(), board));
+            if (p.isInHand()) {
+                hands.put(p, Showdown.handOf(p.holeCards(), board));
+            }
         }
-        int cmp = hands.get(seats[0]).compareTo(hands.get(seats[1]));
+        for (Map.Entry<Player, HandResult> e : hands.entrySet()) {
+            log(e.getKey().name() + " shows " + e.getValue().name() + " (" + e.getValue().combinationText() + ")");
+        }
+
+        List<HandOutcome.Pot> pots = new ArrayList<>();
         Map<Player, Integer> payouts = new HashMap<>();
-        List<Player> winners;
-        if (cmp != 0) {
-            Player w = cmp > 0 ? seats[0] : seats[1];
-            winners = List.of(w);
-            payouts.put(w, pot);
-        } else {
-            winners = List.of(seats[0], seats[1]);
-            Player outOfPosition = seats[1 - button];
-            int half = pot / 2;
-            payouts.put(seats[button], half);
-            payouts.put(outOfPosition, pot - half);
+        int total = 0;
+        List<int[]> rawPots = buildPots();
+        for (int[] raw : rawPots) {
+            int amount = raw[0];
+            List<Player> eligible = new ArrayList<>();
+            for (int i = 1; i < raw.length; i++) {
+                eligible.add(seats[raw[i]]);
+            }
+            int best = eligible.stream().mapToInt(p -> hands.get(p).score()).max().orElseThrow();
+            List<Player> winners = new ArrayList<>();
+            // clockwise from the seat after the button, so odd chips go to the first winner
+            for (int k = 1; k <= seats.length; k++) {
+                Player p = seats[Math.floorMod(button + k, seats.length)];
+                if (eligible.contains(p) && hands.get(p).score() == best) {
+                    winners.add(p);
+                }
+            }
+            int share = amount / winners.size();
+            int odd = amount % winners.size();
+            for (int i = 0; i < winners.size(); i++) {
+                payouts.merge(winners.get(i), share + (i < odd ? 1 : 0), Integer::sum);
+            }
+            pots.add(new HandOutcome.Pot(amount, eligible, winners));
+            total += amount;
         }
         payouts.forEach(Player::win);
-        stage = Stage.HAND_OVER;
-        outcome = new HandOutcome(winners, hands, pot, payouts, null);
 
-        for (Player p : seats) {
-            HandResult h = hands.get(p);
-            log(p.name() + " shows " + h.name() + " (" + h.combinationText() + ")");
-        }
-        if (winners.size() == 1) {
-            Player w = winners.get(0);
-            log(w.name() + " wins " + pot + outcome.kickerOf(w).map(k -> " - " + HandResult.word(k.rank()) + " kicker").orElse(""));
-        } else {
-            log("Split pot: " + payouts.get(seats[0]) + " / " + payouts.get(seats[1]));
+        List<Player> winners = new ArrayList<>(payouts.keySet());
+        winners.sort((a, b) -> payouts.get(b) - payouts.get(a));
+        stage = Stage.HAND_OVER;
+        outcome = new HandOutcome(winners, hands, total, payouts, false, pots);
+
+        for (int i = 0; i < pots.size(); i++) {
+            HandOutcome.Pot pot = pots.get(i);
+            String which = pots.size() == 1 ? "" : i == 0 ? " (main pot)" : " (side pot)";
+            if (pot.winners().size() == 1) {
+                Player w = pot.winners().get(0);
+                String kicker = pots.size() == 1
+                        ? outcome.kickerOf(w).map(k -> " - " + HandResult.word(k.rank()) + " kicker").orElse("")
+                        : "";
+                log(w.name() + " wins " + pot.amount() + which + kicker);
+            } else {
+                log("Split" + which + ": " + pot.winners().stream().map(Player::name).collect(Collectors.joining(", "))
+                        + " share " + pot.amount());
+            }
         }
         applyPendingTokens();
     }
 
-    private void finishByFold(Player winner) {
+    /**
+     * Splits the committed chips into a main pot and side pots. Each entry is
+     * {amount, eligible seats...}; chips of folded players go into the pots they reached.
+     */
+    private List<int[]> buildPots() {
+        int[] rem = new int[seats.length];
+        for (int i = 0; i < seats.length; i++) {
+            rem[i] = seats[i].totalCommitted();
+        }
+        List<int[]> pots = new ArrayList<>();
+        while (true) {
+            int level = Integer.MAX_VALUE;
+            for (int i = 0; i < seats.length; i++) {
+                if (seats[i].isInHand() && rem[i] > 0) {
+                    level = Math.min(level, rem[i]);
+                }
+            }
+            if (level == Integer.MAX_VALUE) {
+                break;
+            }
+            int amount = 0;
+            List<Integer> eligible = new ArrayList<>();
+            for (int i = 0; i < seats.length; i++) {
+                if (seats[i].isInHand() && rem[i] > 0) {
+                    eligible.add(i);
+                }
+                int c = Math.min(rem[i], level);
+                amount += c;
+                rem[i] -= c;
+            }
+            int[] pot = new int[eligible.size() + 1];
+            pot[0] = amount;
+            for (int i = 0; i < eligible.size(); i++) {
+                pot[i + 1] = eligible.get(i);
+            }
+            pots.add(pot);
+        }
+        int leftover = 0;
+        for (int r : rem) {
+            leftover += r;
+        }
+        if (pots.isEmpty()) {
+            List<Player> live = playersInHand();
+            int[] pot = new int[live.size() + 1];
+            for (int i = 0; i < live.size(); i++) {
+                pot[i + 1] = seatOf(live.get(i));
+            }
+            pots.add(pot);
+        }
+        pots.get(pots.size() - 1)[0] += leftover; // folded chips above every live stack
+        return pots;
+    }
+
+    private void finishUncontested() {
         toAct = -1;
-        int pot = seats[0].totalCommitted() + seats[1].totalCommitted();
+        awaitingDeal = false;
+        returnUncalledBet();
+        Player winner = playersInHand().get(0);
+        int pot = 0;
+        for (Player p : seats) {
+            pot += p.totalCommitted();
+        }
         winner.win(pot);
         stage = Stage.HAND_OVER;
-        outcome = new HandOutcome(List.of(winner), Map.of(), pot, Map.of(winner, pot), opponentOf(winner));
+        outcome = new HandOutcome(List.of(winner), Map.of(), pot, Map.of(winner, pot), true,
+                List.of(new HandOutcome.Pot(pot, List.of(winner), List.of(winner))));
         log(winner.name() + " wins " + pot);
         applyPendingTokens();
     }

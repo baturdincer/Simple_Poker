@@ -2,6 +2,9 @@ package simplepoker.eval;
 
 import static simplepoker.Cards.cards;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.Optional;
 import java.util.Random;
 import simplepoker.Check;
@@ -45,13 +48,16 @@ public final class HandNamesTest {
 
         Check.group("HandOutcome: kicker at showdown");
         PokerTable t = new PokerTable(new Player("P1", true, 1000), new Player("P2", false, 1000), new Random(1));
-        // seat1 Qc, seat0 Kc, seat1 3d, seat0 2d, burn, board Ah Ad 7s
-        t.setDeckFactory(() -> Deck.stacked(cards("Qc Kc 3d 2d 9s Ah Ad 7s")));
+        // heads-up: seat1 Qc, seat0 Kc, seat1 3d, seat0 2d; board Ah Ad 7s, turn 4h, river 8c (burns between)
+        t.setDeckFactory(() -> Deck.stacked(cards("Qc Kc 3d 2d 9s Ah Ad 7s 5s 4h 6s 8c")));
         t.startHand();
-        t.act(ActionType.CALL, 0);
-        t.act(ActionType.CHECK, 0);
-        t.act(ActionType.CHECK, 0);
-        t.act(ActionType.CHECK, 0);
+        while (t.stage().isBetting()) {
+            if (t.isAwaitingDeal()) {
+                t.dealNext();
+            } else {
+                t.act(t.legalActions().canCheck() ? ActionType.CHECK : ActionType.CALL, 0);
+            }
+        }
         HandOutcome o = t.outcome();
         Player p1 = t.players().get(0);
         Player p2 = t.players().get(1);
@@ -59,6 +65,30 @@ public final class HandNamesTest {
         Check.equal(Optional.of(cards("Kc").get(0)), o.kickerOf(p1), "winner's kicker");
         Check.equal(Optional.of(cards("Qc").get(0)), o.kickerOf(p2), "loser's kicker");
         Check.isTrue(t.log().get(t.log().size() - 1).endsWith("King kicker"), "log names the kicker: " + t.log().get(t.log().size() - 1));
+
+        Check.group("HandEvaluator: best five of seven");
+        HandResult best = HandEvaluator.best(cards("As Ks 2d 7h Qs Js 10s"));
+        Check.equal(HandCategory.ROYAL_FLUSH, best.category(), "royal flush inside seven cards");
+        Check.equal(cards("As Ks Qs Js 10s"), best.cards(), "the five cards of the royal flush");
+        Check.equal("Full House, Kings over Sevens", HandEvaluator.best(cards("Kh Kd 7c 7s 7d Ks 2c")).name(),
+                "two trips make the higher full house");
+        Check.equal("Straight, Six High", HandEvaluator.best(cards("Ah 2d 3c 4s 5h 6d Kc")).name(), "six-high beats the wheel");
+        Check.equal("Two Pair, Aces and Kings", HandEvaluator.best(cards("Ah Ad Kc Ks 7h 7d 2c")).name(), "best two of three pairs");
+        Random random = new Random(9);
+        List<Card> deck = new ArrayList<>(Deck.standardCards());
+        boolean same = true;
+        for (int i = 0; i < 20000; i++) {
+            Collections.shuffle(deck, random);
+            List<Card> seven = deck.subList(0, 7);
+            int[] ranks = new int[7];
+            int[] suits = new int[7];
+            for (int k = 0; k < 7; k++) {
+                ranks[k] = seven.get(k).rank();
+                suits[k] = seven.get(k).suit().ordinal();
+            }
+            same &= HandEvaluator.bestScore(ranks, suits, 7) == HandEvaluator.best(seven).score();
+        }
+        Check.isTrue(same, "fast bestScore matches best() on 20,000 random seven-card hands");
     }
 
     private static void name(String hand, String expected) {

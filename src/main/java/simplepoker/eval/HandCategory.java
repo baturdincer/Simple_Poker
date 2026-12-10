@@ -22,4 +22,9 @@ public enum HandCategory {
     public String displayName() {
         return displayName;
     }
+
+    /** Straight, straight flush or royal flush. */
+    public boolean isStraight() {
+        return this == STRAIGHT || this == STRAIGHT_FLUSH || this == ROYAL_FLUSH;
+    }
 }

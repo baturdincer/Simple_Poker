@@ -1,5 +1,7 @@
 package simplepoker.ui;
 
+import static simplepoker.Cards.cards;
+
 import java.awt.Container;
 import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
@@ -7,15 +9,22 @@ import java.io.File;
 import java.io.IOException;
 import javax.imageio.ImageIO;
 import javax.swing.SwingUtilities;
-import simplepoker.Cards;
+import simplepoker.engine.HandOutcome;
+import simplepoker.engine.Player;
 import simplepoker.engine.Stage;
 import simplepoker.model.Deck;
 
 /**
- * Plays scripted hands and saves screenshots of the window content (needs a display, not
- * part of AllTests). Usage: {@code java ... simplepoker.ui.UiSnapshots <outputDir>}.
+ * Plays scripted hands on virtual time and saves screenshots of the window content,
+ * including frames in the middle of animations (needs a display, not part of AllTests).
+ * Usage: {@code java ... simplepoker.ui.UiSnapshots <outputDir>}.
  */
 public final class UiSnapshots {
+    /** Bots: Rocky Ad Ac, Blaze Kd Kc, Lucky Qs Qc; you 7c 2h; board As Ks Qd, 9h, 4c. */
+    static final String TRIPS_DECK = "Ad Kd Qs 7c Ac Kc Qc 2h 3c As Ks Qd 3d 9h 3h 4c";
+    /** You As Kc, Blaze Ad Qs: aces, decided by the king kicker. */
+    static final String KICKER_DECK = "3h Ad 5c As 8d Qs 6c Kc Jd Ah 9s 7d Jc 4c Js 2h";
+
     private UiSnapshots() {
     }
 
@@ -24,13 +33,11 @@ public final class UiSnapshots {
         dir.mkdirs();
         SwingUtilities.invokeAndWait(() -> {
             try {
-                showdownHand(dir);
-                stackedHand(dir, "Qc Kh Qd 5d 2s Ks 5c 9h", "6-two-pair.png");
-                stackedHand(dir, "2h 2c 3s 3d 9c Ah Kd Qc", "7-split-pot.png");
-                stackedHand(dir, "Jc 7s Jd 7h 2s 7d Ac 7c", "8-four-of-a-kind.png");
-                brokeHand(dir);
-                stackedHand(dir, "Qc Kc 3d 2d 9s Ah Ad 7s", "11-kicker.png");
-                stackedHand(dir, "Kd Kc 8d 9h 2s Kh 5c 5s", "12-two-pair-kicker.png");
+                flow(dir);
+                showdown(dir);
+                kicker(dir);
+                timeUp(dir);
+                broke(dir);
             } catch (IOException e) {
                 throw new RuntimeException(e);
             }
@@ -38,93 +45,122 @@ public final class UiSnapshots {
         System.out.println("Snapshots written to " + dir.getAbsolutePath());
     }
 
-    /** Finds a seed where calling down reaches a showdown, saving each stage. */
-    private static void showdownHand(File dir) throws IOException {
-        for (long seed = 1; seed < 200; seed++) {
-            ManualScheduler s = new ManualScheduler();
-            GameController c = GameControllerTest.controller(seed, s);
-            PokerFrame frame = new PokerFrame(c);
-            c.startHand();
-            BufferedImage preflop = render(frame);
-            c.setAmountToPotFraction(1.0);
-            c.betOrRaise();
-            BufferedImage thinking = render(frame);
-            s.runAll();
-            BufferedImage flop = null;
-            while (c.table().stage().isBetting()) {
-                if (c.table().stage() == Stage.FLOP && flop == null && c.isHumanTurn()) {
-                    flop = render(frame);
-                }
-                if (c.isHumanTurn()) {
-                    c.checkOrCall();
-                } else {
-                    s.runAll();
-                }
-            }
-            if (flop != null && !c.table().outcome().byFold()) {
-                save(preflop, dir, "1-preflop.png");
-                save(thinking, dir, "2-ai-thinking.png");
-                save(flop, dir, "3-flop.png");
-                save(render(frame), dir, "4-showdown.png");
-                int loser = c.table().outcome().isWinner(c.table().players().get(0)) ? 1 : 0;
-                frame.tablePanel().inspect(loser);
-                save(render(frame), dir, "5-inspect-other-hand.png");
-                frame.dispose();
-                System.out.println("seed " + seed);
-                return;
-            }
-            frame.dispose();
-        }
-        throw new IllegalStateException("no showdown seed found");
-    }
-
-    /** Plays a hand from a stacked deck (seat 1, seat 0, seat 1, seat 0, burn, flop), calling down. */
-    private static void stackedHand(File dir, String deck, String name) throws IOException {
-        ManualScheduler s = new ManualScheduler();
-        GameController c = GameControllerTest.controller(1, s);
-        c.table().setDeckFactory(() -> Deck.stacked(Cards.cards(deck)));
-        PokerFrame frame = new PokerFrame(c);
+    /** Dealing, your turn, a bot thinking and the flop being turned up. */
+    private static void flow(File dir) throws IOException {
+        VirtualTime t = new VirtualTime();
+        GameController c = GameControllerTest.controller(4, t);
+        PokerFrame f = new PokerFrame(c);
         c.startHand();
-        while (c.table().stage().isBetting()) {
+        t.advance(560);
+        save(f, dir, "01-dealing.png");
+        t.runUntil(c::isHumanTurn);
+        t.advance(2600);
+        save(f, dir, "02-your-turn.png");
+        c.checkOrCall();
+        t.runUntil(() -> c.turnPlayer() != null || !c.table().stage().isBetting());
+        t.advance(Math.min(1800, Math.max(0, t.nextDue() - t.now() - 50)));
+        save(f, dir, "03-bot-thinking.png");
+        while (c.table().stage() == Stage.PREFLOP) {
             if (c.isHumanTurn()) {
                 c.checkOrCall();
             } else {
-                s.runAll();
+                t.runNext();
             }
         }
-        save(render(frame), dir, name);
-        frame.dispose();
+        if (c.table().stage() == Stage.FLOP) {
+            t.advance(120 + 280 + 230);
+            save(f, dir, "04-flop-flipping.png");
+        }
+        f.dispose();
     }
 
-    /** The human loses the last chips: "add tokens" state plus the token dialog. */
-    private static void brokeHand(File dir) throws IOException {
-        ManualScheduler s = new ManualScheduler();
-        GameController c = GameControllerTest.controller(1, s, 10, 1000);
-        c.table().setDeckFactory(() -> Deck.stacked(Cards.cards("As 7c Ad 2d 3h Ah Kc 9s")));
-        PokerFrame frame = new PokerFrame(c);
+    private static void showdown(File dir) throws IOException {
+        VirtualTime t = new VirtualTime();
+        GameController c = GameControllerTest.controller(1, t);
+        c.table().setDeckFactory(() -> Deck.stacked(cards(TRIPS_DECK)));
+        PokerFrame f = new PokerFrame(c);
         c.startHand();
-        save(render(frame), dir, "9-out-of-chips.png");
-        TokenDialog d = new TokenDialog(frame, "OUT OF CHIPS", "Add simulation tokens to keep playing.", new int[] {100, 500, 1000});
+        GameControllerTest.playHand(c, t);
+        if (!c.table().outcome().byFold()) {
+            t.advance(300);
+            save(f, dir, "05-showdown-reveal.png");
+        }
+        t.runUntil(c::isResultVisible);
+        t.advance(1000);
+        save(f, dir, "06-showdown-result.png");
+        HandOutcome o = c.table().outcome();
+        for (Player p : c.table().playersInHand()) {
+            if (!o.topPlayers().contains(p)) {
+                f.tablePanel().inspect(c.table().seatOf(p));
+                save(f, dir, "07-inspect-other-hand.png");
+                break;
+            }
+        }
+        f.dispose();
+    }
+
+    private static void kicker(File dir) throws IOException {
+        for (long seed = 1; seed < 60; seed++) {
+            VirtualTime t = new VirtualTime();
+            GameController c = GameControllerTest.controller(seed, t);
+            c.table().setDeckFactory(() -> Deck.stacked(cards(KICKER_DECK)));
+            PokerFrame f = new PokerFrame(c);
+            c.startHand();
+            GameControllerTest.playHand(c, t);
+            HandOutcome o = c.table().outcome();
+            if (!o.byFold() && !o.isSplit() && o.kickerOf(o.topPlayers().get(0)).isPresent()) {
+                t.runUntil(c::isResultVisible);
+                t.advance(1000);
+                save(f, dir, "08-kicker.png");
+                f.dispose();
+                return;
+            }
+            f.dispose();
+        }
+        System.out.println("no kicker showdown found");
+    }
+
+    private static void timeUp(File dir) throws IOException {
+        VirtualTime t = new VirtualTime();
+        GameController c = GameControllerTest.controller(3, t);
+        PokerFrame f = new PokerFrame(c);
+        c.startHand();
+        t.runUntil(c::isHumanTurn);
+        t.advance(6200);
+        save(f, dir, "09-time-running-out.png");
+        t.advance(1000);
+        save(f, dir, "10-times-up.png");
+        f.dispose();
+    }
+
+    private static void broke(File dir) throws IOException {
+        VirtualTime t = new VirtualTime();
+        GameController c = GameControllerTest.controller(1, t, 10, 1000, 1000, 1000);
+        c.table().setDeckFactory(() -> Deck.stacked(cards(TRIPS_DECK)));
+        PokerFrame f = new PokerFrame(c);
+        c.startHand();
+        GameControllerTest.playHand(c, t);
+        t.runUntil(c::isResultVisible);
+        t.advance(1000);
+        save(f, dir, "11-out-of-chips.png");
+        TokenDialog d = new TokenDialog(f, "OUT OF CHIPS", "Add simulation tokens to keep playing.", new int[] {100, 500, 1000});
         Container content = d.getContentPane();
         BufferedImage img = new BufferedImage(content.getWidth(), content.getHeight(), BufferedImage.TYPE_INT_RGB);
         Graphics2D g = img.createGraphics();
         content.paint(g);
         g.dispose();
-        save(img, dir, "10-token-dialog.png");
+        ImageIO.write(img, "png", new File(dir, "12-token-dialog.png"));
         d.dispose();
-        frame.dispose();
+        f.dispose();
     }
 
-    static BufferedImage render(PokerFrame frame) {
+    static void save(PokerFrame frame, File dir, String name) throws IOException {
+        frame.controlBar().refresh();
         Container content = frame.getContentPane();
         BufferedImage img = new BufferedImage(content.getWidth(), content.getHeight(), BufferedImage.TYPE_INT_RGB);
         Graphics2D g = img.createGraphics();
         content.paint(g);
         g.dispose();
-        return img;
-    }
-
-    static void save(BufferedImage img, File dir, String name) throws IOException {
         ImageIO.write(img, "png", new File(dir, name));
     }
 }

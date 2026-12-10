@@ -31,31 +31,44 @@ public final class CardSprites {
     }
 
     public static BufferedImage face(Card card) {
-        return get(card.imageName());
+        return face(card, SCALE);
     }
 
     /** Red card back, used for cards the player is not allowed to see. */
     public static BufferedImage backRed() {
-        return get("backR");
+        return backRed(SCALE);
     }
 
-    /** Dark card back, used for undealt board cards. */
+    /** Dark card back, used for board cards that are not turned up yet. */
     public static BufferedImage backDark() {
-        return get("backB");
+        return backDark(SCALE);
     }
 
-    private static synchronized BufferedImage get(String name) {
-        return CACHE.computeIfAbsent(name, CardSprites::load);
+    /** Face at an integer scale (1 = the original 64×89 sprite). */
+    public static BufferedImage face(Card card, int scale) {
+        return get(card.imageName(), scale);
     }
 
-    private static BufferedImage load(String name) {
+    public static BufferedImage backRed(int scale) {
+        return get("backR", scale);
+    }
+
+    public static BufferedImage backDark(int scale) {
+        return get("backB", scale);
+    }
+
+    private static synchronized BufferedImage get(String name, int scale) {
+        return CACHE.computeIfAbsent(name + "@" + scale, key -> load(name, scale));
+    }
+
+    private static BufferedImage load(String name, int scale) {
         String path = "/Cards/" + name + ".png";
         try (InputStream in = CardSprites.class.getResourceAsStream(path)) {
             if (in == null) {
                 throw new IllegalStateException("Missing card sprite " + path);
             }
             BufferedImage src = ImageIO.read(in);
-            BufferedImage scaled = new BufferedImage(src.getWidth() * SCALE, src.getHeight() * SCALE,
+            BufferedImage scaled = new BufferedImage(src.getWidth() * scale, src.getHeight() * scale,
                     BufferedImage.TYPE_INT_ARGB);
             Graphics2D g = scaled.createGraphics();
             g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);

@@ -36,6 +36,10 @@ public record HandResult(HandCategory category, int score, List<Card> cards, Lis
      * e.g. Two Pair K-K-5-5-9 gives [13, 5, 9, 0, 0]; a straight gives only its top card.
      */
     public int[] ranks() {
+        return ranksOf(score);
+    }
+
+    static int[] ranksOf(int score) {
         int[] ranks = new int[5];
         for (int i = 0; i < 5; i++) {
             ranks[i] = (score >> (16 - 4 * i)) & 0xF;

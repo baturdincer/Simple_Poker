@@ -3,56 +3,91 @@ package simplepoker.ai;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
-import simplepoker.engine.Showdown;
-import simplepoker.eval.HandResult;
+import simplepoker.eval.HandEvaluator;
 import simplepoker.model.Card;
 import simplepoker.model.Deck;
 
 /**
- * Chance of winning against one random opponent hand (ties count as half a win).
- *
- * <p>With the three board cards known the opponent's 1,081 possible hole-card pairs are
- * enumerated exactly; before the flop the result is a Monte Carlo estimate.
+ * Monte Carlo estimate of the chance to win against {@code opponents} random hands in
+ * Texas Hold'em: the unknown board cards and the opponents' hole cards are dealt at random
+ * many times. A tie with k other players counts as 1/(k+1) of a win.
  */
 public final class EquityCalculator {
     private EquityCalculator() {
     }
 
-    public static double equity(List<Card> hole, List<Card> board, Random random, int samples) {
+    public static double equity(List<Card> hole, List<Card> board, int opponents, Random random, int samples) {
+        if (opponents < 1) {
+            return 1.0;
+        }
         List<Card> rest = new ArrayList<>(Deck.standardCards());
         rest.removeAll(hole);
         rest.removeAll(board);
-        return board.size() == 3 ? exactOnFlop(hole, board, rest) : monteCarloPreflop(hole, rest, random, samples);
-    }
-
-    private static double exactOnFlop(List<Card> hole, List<Card> board, List<Card> rest) {
-        HandResult mine = Showdown.handOf(hole, board);
-        double wins = 0;
-        int total = 0;
-        for (int i = 0; i < rest.size(); i++) {
-            for (int j = i + 1; j < rest.size(); j++) {
-                int cmp = mine.compareTo(Showdown.handOf(List.of(rest.get(i), rest.get(j)), board));
-                wins += cmp > 0 ? 1 : cmp == 0 ? 0.5 : 0;
-                total++;
-            }
+        int n = rest.size();
+        int[] restRank = new int[n];
+        int[] restSuit = new int[n];
+        for (int i = 0; i < n; i++) {
+            restRank[i] = rest.get(i).rank();
+            restSuit[i] = rest.get(i).suit().ordinal();
         }
-        return wins / total;
-    }
+        int missing = 5 - board.size();
+        int draw = missing + 2 * opponents;
 
-    private static double monteCarloPreflop(List<Card> hole, List<Card> rest, Random random, int samples) {
-        Card[] pool = rest.toArray(new Card[0]);
+        // my seven cards: hole + known board + room for the missing board cards
+        int[] myRank = new int[7];
+        int[] mySuit = new int[7];
+        int k = 0;
+        for (Card c : hole) {
+            myRank[k] = c.rank();
+            mySuit[k++] = c.suit().ordinal();
+        }
+        for (Card c : board) {
+            myRank[k] = c.rank();
+            mySuit[k++] = c.suit().ordinal();
+        }
+        int[] oppRank = new int[7];
+        int[] oppSuit = new int[7];
+        int[] order = new int[n];
+        for (int i = 0; i < n; i++) {
+            order[i] = i;
+        }
+
         double wins = 0;
         for (int s = 0; s < samples; s++) {
-            // partial Fisher-Yates: the first 5 cards become 2 opponent + 3 board cards
-            for (int i = 0; i < 5; i++) {
-                int j = i + random.nextInt(pool.length - i);
-                Card t = pool[i];
-                pool[i] = pool[j];
-                pool[j] = t;
+            // partial Fisher-Yates: the first `draw` entries are the dealt unknown cards
+            for (int i = 0; i < draw; i++) {
+                int j = i + random.nextInt(n - i);
+                int t = order[i];
+                order[i] = order[j];
+                order[j] = t;
             }
-            List<Card> board = List.of(pool[2], pool[3], pool[4]);
-            int cmp = Showdown.handOf(hole, board).compareTo(Showdown.handOf(List.of(pool[0], pool[1]), board));
-            wins += cmp > 0 ? 1 : cmp == 0 ? 0.5 : 0;
+            for (int i = 0; i < missing; i++) {
+                myRank[2 + board.size() + i] = restRank[order[i]];
+                mySuit[2 + board.size() + i] = restSuit[order[i]];
+            }
+            int mine = HandEvaluator.bestScore(myRank, mySuit, 7);
+            // opponents share the board (positions 2..6 of my arrays)
+            System.arraycopy(myRank, 2, oppRank, 2, 5);
+            System.arraycopy(mySuit, 2, oppSuit, 2, 5);
+            boolean lost = false;
+            int ties = 0;
+            for (int o = 0; o < opponents && !lost; o++) {
+                int a = order[missing + 2 * o];
+                int b = order[missing + 2 * o + 1];
+                oppRank[0] = restRank[a];
+                oppSuit[0] = restSuit[a];
+                oppRank[1] = restRank[b];
+                oppSuit[1] = restSuit[b];
+                int theirs = HandEvaluator.bestScore(oppRank, oppSuit, 7);
+                if (theirs > mine) {
+                    lost = true;
+                } else if (theirs == mine) {
+                    ties++;
+                }
+            }
+            if (!lost) {
+                wins += 1.0 / (ties + 1);
+            }
         }
         return wins / samples;
     }

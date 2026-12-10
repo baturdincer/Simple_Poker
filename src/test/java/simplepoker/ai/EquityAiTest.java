@@ -11,16 +11,17 @@ public final class EquityAiTest {
     }
 
     public static void run() {
-        Check.group("EquityCalculator");
+        Check.group("EquityCalculator (Texas Hold'em)");
         Random r = new Random(3);
-        double aces = EquityCalculator.equity(cards("As Ah"), List.of(), r, 4000);
-        double weak = EquityCalculator.equity(cards("7c 2d"), List.of(), r, 4000);
-        // Only three board cards: pocket aces are outdrawn less often than in Hold'em (~0.85 there).
-        Check.isTrue(aces > 0.9 && aces < 0.99, "pocket aces pre-flop ~0.95 (got " + fmt(aces) + ")");
-        Check.isTrue(weak > 0.2 && weak < 0.45, "7-2 offsuit pre-flop is weak (got " + fmt(weak) + ")");
-        Check.equal(1.0, EquityCalculator.equity(cards("As Ks"), cards("Qs Js 10s"), r, 0), "royal flush on the flop always wins");
-        double air = EquityCalculator.equity(cards("2c 3d"), cards("Ah Kh 9s"), r, 0);
-        Check.isTrue(air < 0.15, "no pair, low cards on the flop (got " + fmt(air) + ")");
+        double aces = EquityCalculator.equity(cards("As Ah"), List.of(), 1, r, 6000);
+        double weak = EquityCalculator.equity(cards("7c 2d"), List.of(), 1, r, 6000);
+        double acesFourWay = EquityCalculator.equity(cards("As Ah"), List.of(), 3, r, 6000);
+        Check.isTrue(aces > 0.82 && aces < 0.88, "pocket aces vs one hand ~0.85 (got " + fmt(aces) + ")");
+        Check.isTrue(weak > 0.29 && weak < 0.38, "7-2 offsuit vs one hand ~0.35 (got " + fmt(weak) + ")");
+        Check.isTrue(acesFourWay > 0.60 && acesFourWay < 0.69, "pocket aces vs three hands ~0.64 (got " + fmt(acesFourWay) + ")");
+        Check.equal(1.0, EquityCalculator.equity(cards("As Ks"), cards("Qs Js 10s"), 3, r, 500), "royal flush always wins");
+        Check.equal(0.5, EquityCalculator.equity(cards("2c 3d"), cards("Ah Kh Qh Jh 10h"), 1, r, 500),
+                "royal flush on the board: always a tie, counted as half a win");
     }
 
     private static String fmt(double d) {
