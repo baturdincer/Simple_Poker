@@ -3,6 +3,7 @@ package simplepoker;
 import simplepoker.ai.EquityAiTest;
 import simplepoker.engine.PokerTableTest;
 import simplepoker.eval.HandEvaluatorTest;
+import simplepoker.eval.HandNamesTest;
 import simplepoker.ui.GameControllerTest;
 
 /** Runs every test; exit code 1 if anything failed. */
@@ -13,6 +14,7 @@ public final class AllTests {
     public static void main(String[] args) {
         long start = System.nanoTime();
         HandEvaluatorTest.run();
+        HandNamesTest.run();
         PokerTableTest.run();
         EquityAiTest.run();
         GameControllerTest.run();

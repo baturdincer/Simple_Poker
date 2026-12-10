@@ -21,6 +21,10 @@ Rakip, elinin gücüne göre bahis yapan basit bir yapay zekâ. Java 21 ve Swing
 - **Kazanan kombinasyon:** Showdown'da eli oluşturan kartlar 18 px yukarı kalkar ve altın sarısı pixel çerçeveyle vurgulanır. Diğer kartlar soluklaşır.
   - Başlığın altında elin adı ve kartları küçük pixel kartlar olarak gösterilir.
   - Bir oyuncunun kartlarına tıklayınca o oyuncunun kombinasyonu gösterilir.
+  - El adları açıklayıcıdır: "Pair of Aces", "Two Pair, Kings and Fives", "Full House, Kings over Fives", "Straight, Five High".
+  - Eşit kombinasyonlarda sonucu kicker belirlediyse o kart beyaz çerçeveyle hafifçe kaldırılır ve "King kicker" şeklinde yazılır.
+
+![Kicker](docs/screenshots/kicker.png)
 - **Token ekleme (simülasyon):** `+100`, `+500` veya `+ CUSTOM` ile istediğin an fiş eklenir.
   - El sürerken eklenen fişler el bitince bakiyeye geçer.
 - **Yeni el:** `NEW HAND` uygulamayı kapatmadan yeni el dağıtır. Deste karılır, bakiyeler korunur.

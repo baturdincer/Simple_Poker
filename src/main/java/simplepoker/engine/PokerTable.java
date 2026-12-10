@@ -339,10 +339,11 @@ public final class PokerTable {
 
         for (Player p : seats) {
             HandResult h = hands.get(p);
-            log(p.name() + " shows " + h.category().displayName() + " (" + h.combinationText() + ")");
+            log(p.name() + " shows " + h.name() + " (" + h.combinationText() + ")");
         }
         if (winners.size() == 1) {
-            log(winners.get(0).name() + " wins " + pot);
+            Player w = winners.get(0);
+            log(w.name() + " wins " + pot + outcome.kickerOf(w).map(k -> " - " + HandResult.word(k.rank()) + " kicker").orElse(""));
         } else {
             log("Split pot: " + payouts.get(seats[0]) + " / " + payouts.get(seats[1]));
         }

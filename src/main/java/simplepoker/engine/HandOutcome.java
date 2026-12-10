@@ -3,6 +3,7 @@ package simplepoker.engine;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import simplepoker.eval.HandResult;
 import simplepoker.model.Card;
@@ -44,6 +45,22 @@ public record HandOutcome(List<Player> winners, Map<Player, HandResult> hands, i
     /** The winning hand at showdown (on a split both hands are equal), or {@code null}. */
     public HandResult winningHand() {
         return byFold() ? null : hands.get(winners.get(0));
+    }
+
+    /**
+     * The kicker that decided the showdown for {@code player}'s hand against the other hand,
+     * e.g. the king in A-A-K vs A-A-Q. Empty after a fold, on a split, or when the
+     * combination itself decided.
+     */
+    public Optional<Card> kickerOf(Player player) {
+        HandResult mine = hands.get(player);
+        if (mine == null) {
+            return Optional.empty();
+        }
+        return hands.entrySet().stream()
+                .filter(e -> e.getKey() != player)
+                .findFirst()
+                .flatMap(e -> mine.kickerAgainst(e.getValue()));
     }
 
     /** Cards that form the winning combination(s); empty when the hand ended with a fold. */

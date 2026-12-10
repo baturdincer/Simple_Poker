@@ -54,6 +54,7 @@ public final class TablePanel extends JComponent {
     static final int TAG_Y = 552;
     static final int PX = 4;
     static final int LIFT = 18;
+    static final int KICKER_LIFT = 8;
     static final int MINI_W = 40;
     static final int MINI_H = 52;
 
@@ -122,6 +123,25 @@ public final class TablePanel extends JComponent {
         return seat >= 0 ? Set.copyOf(o.handOf(table.players().get(seat)).combination()) : o.winningCards();
     }
 
+    /** The player whose hand is shown in the ribbon: the inspected one, else the single winner. */
+    private Player focusPlayer(PokerTable table) {
+        if (!isShowdown(table)) {
+            return null;
+        }
+        int seat = inspectedSeat();
+        if (seat >= 0) {
+            return table.players().get(seat);
+        }
+        HandOutcome o = table.outcome();
+        return o.isSplit() ? null : o.winners().get(0);
+    }
+
+    /** The kicker that decided the shown hand, if a kicker decided it. */
+    Card kickerCard(PokerTable table) {
+        Player p = focusPlayer(table);
+        return p == null ? null : table.outcome().kickerOf(p).orElse(null);
+    }
+
     // ---- painting ----
 
     @Override
@@ -134,16 +154,17 @@ public final class TablePanel extends JComponent {
         PixelArt.notchedFrame(g, 16, 16, getWidth() - 32, getHeight() - 32, PX, Theme.FELT_DARK);
 
         Set<Card> focus = focusCards(table);
+        Card kicker = kickerCard(table);
         drawHeadline(g, table);
         List<Player> players = table.players();
         for (int seat = 0; seat < 2; seat++) {
             Player p = players.get(seat);
             drawNameplate(g, table, p, seat);
-            drawHoleCards(g, table, p, seat, focus);
+            drawHoleCards(g, table, p, seat, focus, kicker);
             drawBet(g, table, p, seat);
             drawTag(g, table, p, seat);
         }
-        drawBoard(g, table, focus);
+        drawBoard(g, table, focus, kicker);
         drawPot(g, table);
         drawLog(g, table);
         drawHint(g, table);
@@ -185,7 +206,7 @@ public final class TablePanel extends JComponent {
             LegalActions l = table.legalActions();
             sub = streetName(table) + "  -  " + (l.canCall() ? "To call: " + l.callAmount() : "Check or bet");
             if (table.board().size() == 3) {
-                sub += "  -  You have " + Showdown.handOf(controller.human().holeCards(), table.board()).category().displayName();
+                sub += "  -  You have " + Showdown.handOf(controller.human().holeCards(), table.board()).name();
             }
         } else {
             Player p = table.toAct();
@@ -211,18 +232,25 @@ public final class TablePanel extends JComponent {
         return o.winners().get(0).name() + " wins " + o.pot();
     }
 
-    /** "Full House" followed by small pixel cards of the combination. */
+    /**
+     * "Full House, Kings over Fives" followed by small pixel cards of the combination and,
+     * when a kicker decided the hand, "kicker" and that card.
+     */
     private void drawCombinationRibbon(Graphics2D g, PokerTable table) {
         HandOutcome o = table.outcome();
         int seat = inspectedSeat();
         HandResult hand = seat >= 0 ? o.handOf(table.players().get(seat)) : o.winningHand();
-        String label = (seat >= 0 ? table.players().get(seat).name() + ": " : "") + hand.category().displayName();
+        String label = (seat >= 0 ? table.players().get(seat).name() + ": " : "") + hand.name();
         List<Card> combo = hand.combination();
+        Card kicker = kickerCard(table);
 
         Font font = Theme.font(30);
+        Font small = Theme.font(22);
+        String kickerLabel = "kicker";
         int labelW = PixelArt.textWidth(g, label, font);
         int cardsW = combo.size() * (MINI_W + 8) - 8;
-        int total = labelW + 20 + cardsW;
+        int kickerW = kicker == null ? 0 : 24 + PixelArt.textWidth(g, kickerLabel, small) + 10 + MINI_W;
+        int total = labelW + 20 + cardsW + kickerW;
         int x = WIDTH / 2 - total / 2;
         int y = 98;
         PixelArt.panel(g, x - 18, y - 6, total + 36, MINI_H + 12, PX, Theme.FELT_DARK, Theme.INK);
@@ -231,6 +259,12 @@ public final class TablePanel extends JComponent {
         for (Card c : combo) {
             drawMiniCard(g, c, cx, y);
             cx += MINI_W + 8;
+        }
+        if (kicker != null) {
+            cx += 16;
+            PixelArt.shadowText(g, kickerLabel, cx, y + 34, small, Theme.PAPER, Theme.SHADOW, 2);
+            cx += PixelArt.textWidth(g, kickerLabel, small) + 10;
+            drawMiniCard(g, kicker, cx, y);
         }
     }
 
@@ -288,15 +322,15 @@ public final class TablePanel extends JComponent {
         }
     }
 
-    private void drawHoleCards(Graphics2D g, PokerTable table, Player p, int seat, Set<Card> focus) {
+    private void drawHoleCards(Graphics2D g, PokerTable table, Player p, int seat, Set<Card> focus, Card kicker) {
         List<Card> hole = p.holeCards();
         boolean reveal = p.isHuman() || isShowdown(table);
         // two passes so a highlighted card is never covered by the card fanned over it
         for (int pass = 0; pass < 2; pass++) {
             for (int i = 0; i < hole.size(); i++) {
                 Card card = hole.get(i);
-                CardState state = cardState(card, focus, p.hasFolded());
-                if ((state == CardState.HIGHLIGHT) != (pass == 1)) {
+                CardState state = cardState(card, focus, kicker, p.hasFolded());
+                if (state.raised() != (pass == 1)) {
                     continue;
                 }
                 BufferedImage img = reveal ? CardSprites.face(card) : CardSprites.backRed();
@@ -316,28 +350,43 @@ public final class TablePanel extends JComponent {
 
     private void drawTag(Graphics2D g, PokerTable table, Player p, int seat) {
         String tag;
+        String kickerLine = null;
         Color color = Theme.GOLD;
         if (isShowdown(table)) {
             HandOutcome o = table.outcome();
-            tag = o.handOf(p).category().displayName();
+            tag = o.handOf(p).name();
+            kickerLine = o.kickerOf(p).map(k -> HandResult.word(k.rank()) + " kicker").orElse(null);
             boolean emphasised = inspectedSeat() >= 0 ? inspectedSeat() == seat : o.isWinner(p);
             color = emphasised ? Theme.GOLD : new Color(255, 255, 255, 170);
         } else {
             tag = p.lastAction();
         }
         if (tag != null && !tag.isEmpty()) {
-            PixelArt.centeredShadowText(g, tag, groupCenter(seat), TAG_Y, Theme.font(28), color, Theme.SHADOW, 2);
+            Font font = fitFont(g, tag, 28, 300);
+            PixelArt.centeredShadowText(g, tag, groupCenter(seat), TAG_Y, font, color, Theme.SHADOW, 2);
         }
+        if (kickerLine != null) {
+            PixelArt.centeredShadowText(g, kickerLine, groupCenter(seat), TAG_Y + 28, Theme.font(20), color, Theme.SHADOW, 2);
+        }
+    }
+
+    /** Largest font from {@code size} down to 18 that fits {@code text} into {@code maxWidth}. */
+    private static Font fitFont(Graphics2D g, String text, int size, int maxWidth) {
+        Font font = Theme.font(size);
+        while (size > 18 && PixelArt.textWidth(g, text, font) > maxWidth) {
+            font = Theme.font(--size);
+        }
+        return font;
     }
 
     // ---- board, pot, log ----
 
-    private void drawBoard(Graphics2D g, PokerTable table, Set<Card> focus) {
+    private void drawBoard(Graphics2D g, PokerTable table, Set<Card> focus, Card kicker) {
         List<Card> board = table.board();
         for (int i = 0; i < 3; i++) {
             int x = BOARD_X + i * (CW + BOARD_GAP);
             if (i < board.size()) {
-                drawCard(g, CardSprites.face(board.get(i)), x, BOARD_Y, cardState(board.get(i), focus, false));
+                drawCard(g, CardSprites.face(board.get(i)), x, BOARD_Y, cardState(board.get(i), focus, kicker, false));
             } else if (table.stage() != Stage.WAITING) {
                 PixelArt.notchedFrame(g, x, BOARD_Y, CW, CH, PX, Theme.FELT_DARK);
             }
@@ -369,16 +418,26 @@ public final class TablePanel extends JComponent {
 
     // ---- cards ----
 
-    enum CardState { NORMAL, HIGHLIGHT, DIM }
+    /** NORMAL during play; at showdown HIGHLIGHT (combination), KICKER (deciding kicker) or DIM. */
+    enum CardState {
+        NORMAL, HIGHLIGHT, KICKER, DIM;
 
-    private static CardState cardState(Card card, Set<Card> focus, boolean folded) {
+        boolean raised() {
+            return this == HIGHLIGHT || this == KICKER;
+        }
+    }
+
+    private static CardState cardState(Card card, Set<Card> focus, Card kicker, boolean folded) {
         if (folded) {
             return CardState.DIM;
         }
         if (focus.isEmpty()) {
             return CardState.NORMAL;
         }
-        return focus.contains(card) ? CardState.HIGHLIGHT : CardState.DIM;
+        if (focus.contains(card)) {
+            return CardState.HIGHLIGHT;
+        }
+        return card.equals(kicker) ? CardState.KICKER : CardState.DIM;
     }
 
     static boolean isShowdown(PokerTable table) {
@@ -398,6 +457,13 @@ public final class TablePanel extends JComponent {
             PixelArt.notchedRect(g, x - 6, y - 6, CW + 12, CH + 12, PX, Theme.GOLD);
             sparkle(g, x - 22, y - 22);
             sparkle(g, x + CW + 10, y + CH + 10);
+        } else if (state == CardState.KICKER) {
+            // smaller lift and a white frame: part of the result, but not the combination
+            y -= KICKER_LIFT;
+            g.setColor(Theme.SHADOW);
+            g.fillRect(x + 6, y + KICKER_LIFT + 6, CW, CH - KICKER_LIFT);
+            PixelArt.notchedRect(g, x - 8, y - 8, CW + 16, CH + 16, PX, Theme.INK);
+            PixelArt.notchedRect(g, x - 4, y - 4, CW + 8, CH + 8, PX, Theme.PAPER);
         } else {
             g.setColor(Theme.SHADOW);
             g.fillRect(x + 6, y + 6, CW, CH);

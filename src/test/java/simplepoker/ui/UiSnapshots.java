@@ -29,6 +29,8 @@ public final class UiSnapshots {
                 stackedHand(dir, "2h 2c 3s 3d 9c Ah Kd Qc", "7-split-pot.png");
                 stackedHand(dir, "Jc 7s Jd 7h 2s 7d Ac 7c", "8-four-of-a-kind.png");
                 brokeHand(dir);
+                stackedHand(dir, "Qc Kc 3d 2d 9s Ah Ad 7s", "11-kicker.png");
+                stackedHand(dir, "Kd Kc 8d 9h 2s Kh 5c 5s", "12-two-pair-kicker.png");
             } catch (IOException e) {
                 throw new RuntimeException(e);
             }
